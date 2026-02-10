@@ -1,0 +1,272 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+public class Pathfinder : MonoBehaviour
+{
+     // path start Node (usually current Node of the Player)
+        [SerializeField] private Node startNode;
+
+        // path end Node
+        [SerializeField] private Node destinationNode;
+        [SerializeField] private bool searchOnStart;
+
+        // next Nodes to explore
+       [SerializeField] private List<Node> frontierNodes;
+
+        // Nodes already explored
+        [SerializeField]private List<Node> exploredNodes;
+
+        // Nodes that form a path to the goal Node (for Gizmo drawing)
+        [SerializeField]private List<Node> pathNodes;
+
+        // is the search complete?
+        [SerializeField] private bool isSearchComplete;
+
+        // has the destination been found?
+        [SerializeField] private bool isPathComplete;
+
+        // structure containing all Nodes
+        private Graph graph;
+
+        // properties
+        public Node StartNode { get { return startNode; } set { startNode = value; } }
+        public Node DestinationNode { get { return destinationNode; } set { destinationNode = value; } }
+        public List<Node> PathNodes => pathNodes;
+        public bool IsPathComplete => isPathComplete;
+        public bool SearchOnStart => searchOnStart;
+
+        private void Awake()
+        {
+            graph = GetComponent<Graph>();
+        }
+
+        private void Start()
+        {
+            if (searchOnStart)
+            {
+                pathNodes = FindPath();
+            }
+        }
+
+        // initialize all Nodes/lists
+        private void InitGraph()
+        {
+            // validate required components
+            if (graph == null || startNode == null || destinationNode == null)
+            {
+                return;
+            }
+
+            frontierNodes = new List<Node>();
+            exploredNodes = new List<Node>();
+            pathNodes = new List<Node>();
+
+            isSearchComplete = false;
+            isPathComplete = false;
+
+            // remove results of previous searches
+            graph.ResetNodes();
+
+            // first Node
+            frontierNodes.Add(startNode);
+        }
+
+        // use a simple Breadth-first Search to explore one iteration
+        private void ExpandFrontier(Node node)
+        {
+            // validate Node
+            if (node == null)
+            {
+                return;
+            }
+
+            // loop through all Edges
+            for (int i = 0; i < node.Edges.Count; i++)
+            {
+                // skip Edge if neighbor already explored or invalid
+                if (node.Edges[i] == null ||
+                    node.Edges.Count == 0 ||
+                    exploredNodes.Contains(node.Edges[i].neighborNode) ||
+                    frontierNodes.Contains(node.Edges[i].neighborNode))
+                {
+                    continue;
+                }
+
+                // create PreviousNode breadcrumb trail if Edge is active
+                if (node.Edges[i].isActive && node.Edges[i].neighborNode != null)
+                {
+                    node.Edges[i].neighborNode.PreviousNode = node;
+
+                    // add neighbor Nodes to frontier Nodes
+                    frontierNodes.Add(node.Edges[i].neighborNode);
+                }
+            }
+        }
+
+        // set the PathNodes from the startNode to destinationNode
+        public List<Node> FindPath()
+        {
+            List<Node> newPath = new List<Node>();
+
+            if (startNode == null || destinationNode == null || startNode == destinationNode)
+            {
+                return newPath;
+            }
+
+            // prevents infinite loop
+            const int maxIterations = 100;
+            int iterations = 0;
+
+            // initialize all Nodes
+            InitGraph();
+
+            // search the graph until goal is found or all nodes explored (or exceeding some limit)
+            while (!isSearchComplete && frontierNodes != null && iterations < maxIterations)
+            {
+                iterations++;
+
+                // if we still have frontier Nodes to check
+                if (frontierNodes.Count > 0)
+                {
+                    // remove the first Node
+                    Node currentNode = frontierNodes[0];
+                    frontierNodes.RemoveAt(0);
+
+                    // and add to the exploredNodes
+                    if (!exploredNodes.Contains(currentNode))
+                    {
+                        exploredNodes.Add(currentNode);
+                    }
+
+                    // add unexplored neighboring Nodes to frontier
+                    ExpandFrontier(currentNode);
+
+                    // if we have found the destination Node
+                    if (frontierNodes.Contains(destinationNode))
+                    {
+                        // generate the Path to the goal
+                        newPath = GetPathNodes();
+                        isSearchComplete = true;
+                        isPathComplete = true;
+                    }
+                }
+                // if whole graph explored but no path found
+                else
+                {
+                    isSearchComplete = true;
+                    isPathComplete = false;
+                }
+            }
+            return newPath;
+        }
+
+        public List<Node> FindPath(Node start, Node destination)
+        {
+            this.destinationNode = destination;
+            this.startNode = start;
+            return FindPath();
+        }
+
+        // find the best path given a bunch of possible Node destinations
+        public List<Node> FindBestPath(Node start, Node[] possibleDestinations)
+        {
+            List<Node> bestPath = new List<Node>();
+            foreach (Node n in possibleDestinations)
+            {
+                List<Node> possiblePath = FindPath(start, n);
+
+                if (!isPathComplete && isSearchComplete)
+                {
+                    continue;
+                }
+
+                if (bestPath.Count == 0 && possiblePath.Count > 0)
+                {
+                    bestPath = possiblePath;
+                }
+
+                if (bestPath.Count > 0 && possiblePath.Count < bestPath.Count)
+                {
+                    bestPath = possiblePath;
+                }
+            }
+
+            if (bestPath.Count <= 1)
+            {
+                ClearPath();
+                return new List<Node>();
+            }
+
+            destinationNode = bestPath[bestPath.Count - 1];
+            pathNodes = bestPath;
+            return bestPath;
+        }
+
+        public void ClearPath()
+        {
+            startNode = null;
+            destinationNode = null;
+            pathNodes = new List<Node>();
+        }
+
+        // given a goal node, follow PreviousNode breadcrumbs to create a path
+        public List<Node> GetPathNodes()
+        {
+            // create a new list of Nodes
+            List<Node> path = new List<Node>();
+
+            // start with the goal Node
+            if (destinationNode == null)
+            {
+                return path;
+            }
+            path.Add(destinationNode);
+
+            // follow the breadcrumb trail, creating a path until it ends
+            Node currentNode = destinationNode.PreviousNode;
+
+            while (currentNode != null)
+            {
+                path.Insert(0, currentNode);
+                currentNode = currentNode.PreviousNode;
+            }
+            return path;
+        }
+
+        private void OnDrawGizmos()
+        {
+            if (isSearchComplete)
+            {
+                foreach (Node node in pathNodes)
+                {
+
+                    if (node == startNode)
+                    {
+                        Gizmos.color = Color.green;
+                        Gizmos.DrawCube(node.GetPosPoint(), new Vector3(0.25f, 0.25f, 0.25f));
+                    }
+                    else if (node == destinationNode)
+                    {
+                        Gizmos.color = Color.red;
+                        Gizmos.DrawCube(node.GetPosPoint(), new Vector3(0.25f, 0.25f, 0.25f));
+                    }
+                    else
+                    {
+                        Gizmos.color = Color.blue;
+                        Gizmos.DrawSphere(node.GetPosPoint(), 0.15f);
+                    }
+
+                    Gizmos.color = Color.yellow;
+                    if (node.PreviousNode != null)
+                    {
+                        Gizmos.DrawLine(node.GetPosPoint(), node.PreviousNode.GetPosPoint());
+                    }
+                }
+            }
+        }
+
+        public void SetStartNode(Vector3 position)
+        {
+            StartNode = graph.FindClosestNode(position);
+        }
+}
